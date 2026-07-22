@@ -1,0 +1,5 @@
+name: AI Plant Monitor
+description: "Multi-sensor plant monitor (Modulino Thermo/Light/Latch Relay + capacitive soil moisture) with a camera, Edge Impulse data ingestion, and on-device inference."
+icon: "🪴"
+ports: [5001]
+bricks: []

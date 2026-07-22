@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Plant Monitor</title>
+<style>
+  :root { --bg:#0f1412; --card:#18201c; --edge:#26332c; --fg:#e6efe8; --muted:#8fa89a;
+          --accent:#3ecf8e; --warn:#e0a54b; --bad:#e06b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--fg); }
+  header { padding:16px 22px; border-bottom:1px solid var(--edge); display:flex;
+           align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  .pill { font-size:12px; padding:3px 10px; border-radius:20px; background:var(--edge);
+          color:var(--muted); }
+  .pill.ok { background:rgba(62,207,142,.15); color:var(--accent); }
+  .pill.warn { background:rgba(224,165,75,.15); color:var(--warn); }
+  main { display:grid; grid-template-columns:1.1fr 1fr; gap:18px; padding:20px; max-width:1200px; }
+  @media (max-width:900px){ main{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:12px; padding:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);
+             margin:0 0 12px; }
+  .feed { width:100%; border-radius:10px; background:#000; display:block; aspect-ratio:4/3; object-fit:cover; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  .metric { background:var(--bg); border:1px solid var(--edge); border-radius:10px; padding:12px; }
+  .metric .v { font-size:26px; font-weight:650; }
+  .metric .k { font-size:12px; color:var(--muted); }
+  .metric .u { font-size:13px; color:var(--muted); font-weight:400; }
+  label { font-size:13px; color:var(--muted); display:block; margin:10px 0 4px; }
+  input, select { width:100%; padding:9px 10px; background:var(--bg); border:1px solid var(--edge);
+                  border-radius:8px; color:var(--fg); font-size:14px; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  button { padding:9px 14px; border:none; border-radius:8px; background:var(--accent); color:#062a1a;
+           font-weight:600; font-size:14px; cursor:pointer; }
+  button.ghost { background:var(--edge); color:var(--fg); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .toggle { display:flex; align-items:center; gap:10px; margin-top:6px; }
+  .switch { position:relative; width:52px; height:28px; }
+  .switch input { display:none; }
+  .slider { position:absolute; inset:0; background:var(--edge); border-radius:20px; transition:.2s; }
+  .slider:before { content:""; position:absolute; height:22px; width:22px; left:3px; top:3px;
+                   background:#fff; border-radius:50%; transition:.2s; }
+  .switch input:checked + .slider { background:var(--accent); }
+  .switch input:checked + .slider:before { transform:translateX(24px); }
+  .log { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; background:var(--bg);
+         border:1px solid var(--edge); border-radius:8px; padding:10px; height:120px; overflow:auto;
+         white-space:pre-wrap; color:var(--muted); }
+  .verdict { font-size:20px; font-weight:700; margin:8px 0; }
+  .bar { height:8px; background:var(--edge); border-radius:6px; overflow:hidden; margin:4px 0 10px; }
+  .bar > div { height:100%; background:var(--accent); }
+  .small { font-size:12px; color:var(--muted); }
+  .hint { font-size:12px; color:var(--warn); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🪴 AI Plant Monitor</h1>
+  <span id="linkPill" class="pill">MCU: …</span>
+  <span id="keyPill" class="pill">EI key: not set</span>
+</header>
+
+<main>
+  <!-- Camera -->
+  <section class="card">
+    <h2>Plant Camera</h2>
+    <img class="feed" src="/video_feed" alt="camera feed">
+  </section>
+
+  <!-- Sensors -->
+  <section class="card">
+    <h2>Live Sensors</h2>
+    <div class="grid">
+      <div class="metric"><div class="k">Temperature</div><div class="v"><span id="temperature">–</span><span class="u"> °C</span></div></div>
+      <div class="metric"><div class="k">Humidity</div><div class="v"><span id="humidity">–</span><span class="u"> %</span></div></div>
+      <div class="metric"><div class="k">Light</div><div class="v"><span id="lux">–</span><span class="u"> lux</span></div></div>
+      <div class="metric"><div class="k">Soil moisture</div><div class="v"><span id="soil_percent">–</span><span class="u"> %</span></div></div>
+    </div>
+    <p class="small">IR: <span id="ir">–</span> · Soil raw ADC: <span id="soil_raw">–</span></p>
+
+    <div class="toggle">
+      <label class="switch"><input type="checkbox" id="relay"><span class="slider"></span></label>
+      <span>Latch relay <span id="relayState" class="small">(off)</span></span>
+    </div>
+  </section>
+
+  <!-- Calibration -->
+  <section class="card">
+    <h2>Soil Calibration</h2>
+    <p class="small">Read the raw ADC with the probe in dry air, then fully in water, and enter both.</p>
+    <div class="row">
+      <div><label>Air (dry)</label><input type="number" id="calAir"></div>
+      <div><label>Water (wet)</label><input type="number" id="calWater"></div>
+    </div>
+    <div style="margin-top:12px"><button class="ghost" onclick="saveCal()">Save calibration</button></div>
+  </section>
+
+  <!-- Ingestion -->
+  <section class="card">
+    <h2>Edge Impulse — Data Ingestion</h2>
+    <label>Project API key</label>
+    <div class="row">
+      <input type="password" id="apiKey" placeholder="ei_…">
+      <button style="flex:0 0 auto" onclick="saveKey()">Set</button>
+    </div>
+    <label>HMAC key (optional)</label>
+    <input type="password" id="hmacKey" placeholder="leave empty if unused">
+
+    <label>Sample label</label>
+    <input type="text" id="label" placeholder="e.g. needs_water, healthy, needs_light">
+    <label>Dataset</label>
+    <select id="split"><option value="training">training</option><option value="testing">testing</option></select>
+    <div style="margin-top:12px"><button id="sampleBtn" onclick="takeSample()">Capture &amp; upload sample</button></div>
+    <p class="hint">Each sample uploads the current image + sensor row (same label &amp; id). Build the fused model in EI Studio: image transfer-learning → embeddings + these scalar axes.</p>
+    <div class="log" id="ingestLog"></div>
+  </section>
+
+  <!-- Inference -->
+  <section class="card" style="grid-column:1 / -1">
+    <h2>Inference</h2>
+    <div class="row" style="align-items:flex-end">
+      <div style="flex:2"><label>Model (.eim in ./models)</label><select id="model"></select></div>
+      <button class="ghost" style="flex:0 0 auto" onclick="loadModel()">Load</button>
+      <button style="flex:0 0 auto" id="runBtn" onclick="runInference()" disabled>Run</button>
+    </div>
+    <p class="small" id="modelState">No model loaded.</p>
+    <div class="verdict" id="verdict"></div>
+    <div id="scores"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+function log(msg){ const el=$("ingestLog"); el.textContent += (el.textContent?"\n":"")+msg; el.scrollTop=el.scrollHeight; }
+
+async function poll(){
+  try{
+    const s = await (await fetch("/api/sensors")).json();
+    for(const k of ["temperature","humidity","lux","ir","soil_raw","soil_percent"]){
+      $(k).textContent = (s[k]===null||s[k]===undefined) ? "–" : s[k];
+    }
+    const relay = !!s.relay;
+    if(document.activeElement !== $("relay")) $("relay").checked = relay;
+    $("relayState").textContent = relay ? "(on)" : "(off)";
+    const pill=$("linkPill");
+    if(s.connected){ pill.textContent="MCU: connected"; pill.className="pill ok"; }
+    else if(s.mock){ pill.textContent="MCU: mock (dev)"; pill.className="pill warn"; }
+    else { pill.textContent="MCU: waiting"; pill.className="pill"; }
+  }catch(e){ /* keep polling */ }
+}
+setInterval(poll, 1000); poll();
+
+$("relay").addEventListener("change", async e=>{
+  await fetch("/api/relay",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({state:e.target.checked})});
+});
+
+async function saveKey(){
+  const key=$("apiKey").value.trim(), hmac_key=$("hmacKey").value.trim();
+  const r=await (await fetch("/api/apikey",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({key,hmac_key})})).json();
+  const p=$("keyPill");
+  p.textContent = r.ok ? "EI key: set" : "EI key: not set";
+  p.className = r.ok ? "pill ok" : "pill";
+  log(r.ok ? "API key set." : "API key rejected.");
+}
+
+async function saveCal(){
+  const air=parseInt($("calAir").value), water=parseInt($("calWater").value);
+  const r=await (await fetch("/api/calibration",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({air,water})})).json();
+  log(r.ok ? `Calibration saved (air=${r.air}, water=${r.water}).` : `Calibration error: ${r.error}`);
+}
+
+async function takeSample(){
+  const label=$("label").value.trim(), split=$("split").value;
+  if(!label){ log("Enter a label first."); return; }
+  $("sampleBtn").disabled=true; log(`Uploading sample "${label}" (${split})…`);
+  try{
+    const r=await (await fetch("/api/sample",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({label,split})})).json();
+    if(r.ok){ log(`  ✓ ${r.label} #${r.sample_id}  ${JSON.stringify(r.values)}`); }
+    else { log(`  ✗ ${r.error||""}  image:${r.image?.msg||""}  sensor:${r.sensor?.msg||""}`); }
+  }catch(e){ log(`  ✗ request failed: ${e}`); }
+  $("sampleBtn").disabled=false;
+}
+
+async function refreshModels(){
+  const s=await (await fetch("/api/models")).json();
+  const sel=$("model"); sel.innerHTML="";
+  (s.available||[]).forEach(n=>{ const o=document.createElement("option"); o.value=o.textContent=n; sel.appendChild(o); });
+  if(s.loaded){ sel.value=s.loaded; $("modelState").textContent=`Loaded: ${s.loaded} (${s.is_image?"image":"sensor"})`; $("runBtn").disabled=false; }
+  else if(!s.available||!s.available.length){ $("modelState").textContent="No .eim models found in ./models."; }
+}
+refreshModels();
+
+async function loadModel(){
+  const name=$("model").value;
+  if(!name){ $("modelState").textContent="No model selected."; return; }
+  $("modelState").textContent=`Loading ${name}…`;
+  const r=await (await fetch("/api/inference/load",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name})})).json();
+  $("modelState").textContent=r.msg;
+  $("runBtn").disabled=!r.ok;
+}
+
+async function runInference(){
+  $("verdict").textContent="Running…"; $("scores").innerHTML="";
+  const r=await (await fetch("/api/inference/run",{method:"POST"})).json();
+  if(!r.ok){ $("verdict").textContent="Error"; $("scores").innerHTML=`<span class="small">${r.error}</span>`; return; }
+  const res=r.result;
+  $("verdict").textContent = res.top ? `${res.top.label} — ${(res.top.score*100).toFixed(1)}%` : "No confident result";
+  const scores=res.classification||{}; let html="";
+  Object.entries(scores).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>{
+    html += `<div class="small">${k}</div><div class="bar"><div style="width:${(v*100).toFixed(0)}%"></div></div>`;
+  });
+  if(res.bounding_boxes && res.bounding_boxes.length){
+    html += `<div class="small">${res.bounding_boxes.length} detection(s): ` +
+            res.bounding_boxes.map(b=>`${b.label} ${(b.value*100).toFixed(0)}%`).join(", ") + "</div>";
+  }
+  $("scores").innerHTML=html;
+}
+
+// Prime calibration fields.
+fetch("/api/calibration").then(r=>r.json()).then(c=>{ $("calAir").value=c.air; $("calWater").value=c.water; });
+</script>
+</body>
+</html>

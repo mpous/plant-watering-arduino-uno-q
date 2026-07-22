@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Edge Impulse models (large binaries; copy onto the device instead)
+models/*.eim
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
